@@ -5,7 +5,8 @@ open-source), powered by **Sign-Speak IRIS 5**. Built for Deaf creators, ASL
 teachers, coaches and course platforms who stream without an interpreter and
 without paying for premium livestream software.
 
-- Live demo: https://captions.multimediaworx.net/studio.html
+- Live demo: https://captions.multimediaworx.net/studio.html?session=live
+- Runs in **Chrome + OBS Studio 30+** on Windows 10/11 and macOS (tested here on Windows 10; no second monitor needed)
 - Hackathon entry name: OBS-SL2T — The IRIS 5 Hackathon, December 2026
 
 ## What it does
@@ -18,8 +19,6 @@ without paying for premium livestream software.
 5. Designed text is sized for the viewer's screen, not the streamer's monitor:
    `size=` (vh) and `max=` (characters on screen) keep captions to at most two
    lines, rolling up word by word while signing.
-6. After recording, the REST API (`response_format: "srt"`) returns a subtitle
-   file for YouTube, and the transcript can be written to WordPress.
 
 ## Architecture
 
@@ -30,7 +29,7 @@ Webcam ─► Chrome studio.html ─► Sign-Speak API (IRIS 5, WebRTC)
                     │                        ▲  client secret minted server-side
                     ▼                        │
         /captions/ingest ─► bridge.py ─► SSE ─► OBS Browser Source overlay
-                                   └─► session .jsonl ─► .srt (YouTube)
+                                   └─► session transcript log (.jsonl / .srt)
 ```
 
 ## Repo contents
@@ -45,19 +44,17 @@ Webcam ─► Chrome studio.html ─► Sign-Speak API (IRIS 5, WebRTC)
 | `.env.example` | Environment template (no real keys) |
 | `ACCESSIBILITY_LAYOUT.md` | Caption sizing rules + scene accessibility commitments |
 | `OBS_SCENES.md` | OBS scene/source map |
+| `sl2t-device-resolution-detection.py` | Sizes captions for the viewer's screen/distance; prints overlay `size=`/`max=` URL |
 
 ## How Sign-Speak is used
 
 - `POST /v1/realtime/client_secrets` (server-side, `Authorization: Bearer`) mints a
   short-lived `s8k_cs_…` client secret for one WebRTC session (`slr.model:
-  iris.5.glance`, interim `iris.5.glimpse`, fps 15).
+  iris.5.glance`, interim `iris.5.glimpse`, fps 15); the server checks `GET /v1/usage`
+  first and refuses when the rolling input-second quota is nearly used up.
 - Browser posts the SDP offer to `POST /v1/realtime/calls`; events arrive on the
   data channel `sign-speak-events` (`session.admitted`, `slr.start`,
   `slr.transcript.done`).
-- Recorded pass: `POST /v1/sign/translations` with `model: iris.5.gaze` and
-  `response_format: "srt"`; poll `GET /sign/translations/{id}` (or the
-  `sign.translation.completed` webhook). The returned caption file uploads via
-  YouTube `captions.insert`.
 
 Secret keys live only in `/etc/sl2t/sl2t.env` on the server. The browser never
 receives them. Microphone audio is never uploaded (camera only).
@@ -70,7 +67,7 @@ pip install -r requirements.txt
 export SIGN_SPEAK_API_KEY=s8k_sk_...   # your Sign-Speak secret key
 python3 bridge.py --port 8088 --out ./sessions
 uvicorn main:app --host 127.0.0.1 --port 8001
-# open http://127.0.0.1:8088/phone  and  http://127.0.0.1:8001/docs
+# open http://127.0.0.1:8088/phone  and  http://127.0.0.1:8001/health
 ```
 
 ## Use studio.html (live Sign-Speak IRIS 5 captions)
