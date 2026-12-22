@@ -36,8 +36,9 @@ Environment
     SIGN_SPEAK_API_KEY    required. Secret key s8k_sk_… created in the Sign-Speak portal.
     SIGN_SPEAK_API_BASE   optional, default https://api.sign-speak.com/v1
     SL2T_SLR_MODEL        optional, default iris.5.glance
-    SL2T_SLR_FPS          optional, default 15 (allowed by Sign-Speak: 15 or 30)
-    SL2T_SLR_INTERIM_MODEL optional, default iris.5.glimpse
+    SL2T_SLR_FPS          optional, default 30 (allowed by Sign-Speak: 15 or 30)
+    SL2T_SLR_INTERIM_MODEL optional, default iris.5.glimpse; set empty to omit interim model
+    SL2T_SLR_INTERIM_RATE_HZ  optional, default 3 (1-30; FAQ's responsive setting)
     SL2T_MIN_REMAINING_SECONDS  optional, default 10: refuse to mint when the
                           rolling-30-day input-second quota has less left
     SL2T_HTTP_TIMEOUT     optional, default 25 seconds
@@ -57,8 +58,9 @@ from pydantic import BaseModel, Field
 SIGN_SPEAK_BASE = os.environ.get("SIGN_SPEAK_API_BASE", "https://api.sign-speak.com/v1").rstrip("/")
 SIGN_SPEAK_API_KEY = os.environ.get("SIGN_SPEAK_API_KEY", "").strip()
 DEFAULT_SLR_MODEL = os.environ.get("SL2T_SLR_MODEL", "iris.5.glance").strip()
-DEFAULT_SLR_FPS = int(os.environ.get("SL2T_SLR_FPS", "15"))
+DEFAULT_SLR_FPS = int(os.environ.get("SL2T_SLR_FPS", "30"))
 DEFAULT_SLR_INTERIM_MODEL = os.environ.get("SL2T_SLR_INTERIM_MODEL", "iris.5.glimpse").strip()
+DEFAULT_SLR_INTERIM_RATE_HZ = int(os.environ.get("SL2T_SLR_INTERIM_RATE_HZ", "3"))
 MIN_REMAINING_SECONDS = float(os.environ.get("SL2T_MIN_REMAINING_SECONDS", "10"))
 HTTP_TIMEOUT = float(os.environ.get("SL2T_HTTP_TIMEOUT", "25"))
 
@@ -80,6 +82,7 @@ class SecretRequest(BaseModel):
 
     model: Optional[str] = Field(default=None, description="IRIS model, e.g. iris.5.glance")
     interim_model: Optional[str] = Field(default=None, description="Interim model, e.g. iris.5.glimpse")
+    interim_rate_hz: Optional[int] = Field(default=None, ge=1, le=30, description="Interim results per second (default 3)")
     fps: Optional[int] = Field(default=None, ge=1, le=30, description="Recognition frame rate: 15 or 30")
 
 
@@ -147,11 +150,14 @@ async def realtime_secret(req: Optional[SecretRequest] = None):
         raise HTTPException(status_code=400, detail={"error": "invalid_fps", "allowed": [15, 30]})
     if not model or len(model) > 64:
         raise HTTPException(status_code=400, detail={"error": "invalid_model"})
+    rate_hz = req.interim_rate_hz if (req and req.interim_rate_hz) else DEFAULT_SLR_INTERIM_RATE_HZ
+    if not isinstance(rate_hz, int) or not (1 <= rate_hz <= 30):
+        raise HTTPException(status_code=400, detail={"error": "invalid_interim_rate_hz", "allowed": [1, 30]})
 
     slr: dict = {"model": model, "fps": fps}
     interim = (req.interim_model if req and req.interim_model else DEFAULT_SLR_INTERIM_MODEL).strip()
     if interim:
-        slr["interim"] = {"model": interim}
+        slr["interim"] = {"model": interim, "rate_hz": rate_hz}
 
     payload = {"session": {"modalities": ["slr"], "slr": slr}}
     headers = {
@@ -221,7 +227,8 @@ async def realtime_secret(req: Optional[SecretRequest] = None):
         log.warning("Sign-Speak response missing client secret")
         raise HTTPException(status_code=502, detail={"error": "signspeak_missing_client_secret"})
 
-    log.info("minted realtime client secret (model=%s fps=%s)", model, fps)
+    log.info("minted realtime client secret (model=%s fps=%s interim=%s rate=%s)",
+             model, fps, interim or "-", rate_hz)
     return {
         "id": data.get("id"),
         "client_secret": {

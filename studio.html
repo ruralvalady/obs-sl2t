@@ -87,8 +87,9 @@
     <p class="hint">
       <b>How to use:</b> press <b>Start session</b> and allow the camera (microphone is never captured or uploaded).
       Wait for <b>admitted</b>. Press <kbd>Space</kbd> or <b>Begin signing</b>, sign ASL, then press <kbd>Space</kbd> /
-      <b>Finish phrase</b> when your sentence is finished. The English translation is sent to the bridge and appears in
-      your OBS captions overlay for session <code id="sessionLabel2">live</code>.
+      <b>Finish phrase</b> when your sentence is finished. The final English translation is sent to the bridge and appears
+      in your OBS captions overlay for session <code id="sessionLabel2">live</code>. Interim guesses are hidden by default
+      (add <code>?interim=1</code> to preview them live).
     </p>
   </section>
 
@@ -128,6 +129,10 @@
   const SECRET_ENDPOINT = "/api/realtime/secret";     // our server (main.py) mints the one-use secret
   const INGEST_ENDPOINT = "/captions/ingest";        // bridge.py → OBS Browser Source overlay
   const SESSION = (new URLSearchParams(location.search).get("session") || "live").slice(0, 64);
+  // Interim guesses (slr.transcript.delta) are hidden by default because they are
+  // provisional and can be wrong; only the final slr.transcript.done is shown and
+  // posted to OBS. Add ?interim=1 to preview/listen to interim text live.
+  const SHOW_INTERIM = new URLSearchParams(location.search).get("interim") === "1";
 
   const $ = (id) => document.getElementById(id);
   const video = $("preview");
@@ -208,23 +213,24 @@
     if (!postBusy) drainOverlayPosts();
   }
 
+  async function postOverlayNow(text) {
+    const r = await fetch(INGEST_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ session: SESSION, text, t: Date.now() / 1000 }),
+    });
+    if (!r.ok) throw new Error(r.status + ": " + (await r.text()).slice(0, 180));
+  }
+
   async function drainOverlayPosts() {
     postBusy = true;
     try {
       while (pendingPost) {
         pendingPost = false;
-        const r = await fetch(INGEST_ENDPOINT, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ session: SESSION, text: overlayText(), t: Date.now() / 1000 }),
-        });
-        if (!r.ok) {
-          showError("Overlay bridge " + r.status + ": " + (await r.text()).slice(0, 180));
-          break;
-        }
+        await postOverlayNow(overlayText());
       }
     } catch (e) {
-      showError("Overlay bridge unreachable: " + (e && e.message ? e.message : e));
+      showError("Overlay bridge " + ((e && e.message) || e));
     } finally {
       postBusy = false;
       if (pendingPost) drainOverlayPosts();
@@ -310,6 +316,9 @@
         break;
 
       case "slr.transcript.delta":
+        // Interim guess: may be wrong and will be replaced by slr.transcript.done.
+        // Never send it to OBS/transcript unless ?interim=1 was requested.
+        if (!SHOW_INTERIM) break;
         partialText = typeof ev.text === "string" ? ev.text : partialText;
         renderText();
         queueOverlayPost();
@@ -478,12 +487,25 @@
       const iceServers = Array.isArray(secretData.ice_servers) ? secretData.ice_servers : [];
       log("client secret minted · ice_servers=" + iceServers.length);
       setStatus("clearing overlay for session " + SESSION + "…");
-      queueOverlayPost();
+      pendingPost = false;
+      try {
+        await postOverlayNow("");
+      } catch (e) {
+        showError("Overlay bridge " + ((e && e.message) || e));
+        log("clear overlay failed: " + ((e && e.message) || e));
+      }
 
       setStatus("opening webcam (microphone is not captured)…");
+      // Sign-Speak FAQ: ~640x480 is several times faster than 1080p and holds
+      // accuracy; 30 fps matches their responsive example.
       localStream = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+        video: {
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30, max: 30 },
+          facingMode: "user",
+        },
       });
       video.srcObject = localStream;
       noCam.style.display = "none";
