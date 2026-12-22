@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ASL Capture</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:#0b0b0d; color:#f2f2f4;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display:flex; flex-direction:column; height:100dvh; }
+
+  header { display:flex; align-items:center; gap:.6rem; padding:.6rem .8rem;
+    background:#15151a; border-bottom:1px solid #24242c; font-size:.9rem; }
+  #dot { width:.75rem; height:.75rem; border-radius:50%; background:#b91c1c; flex:0 0 auto; }
+  #dot.on { background:#16a34a; }
+  #status { flex:1 1 auto; color:#a1a1aa; }
+  #count { font-variant-numeric: tabular-nums; color:#71717a; }
+
+  main { flex:1 1 auto; padding:.6rem; display:flex; }
+  textarea { flex:1 1 auto; width:100%; resize:none; border:1px solid #2a2a33;
+    border-radius:.7rem; background:#111116; color:#f5f5f7; padding:.8rem;
+    font-size:1.35rem; line-height:1.45; outline:none; }
+  textarea:focus { border-color:#3b82f6; }
+
+  footer { display:flex; gap:.5rem; padding:.6rem; padding-bottom:calc(.6rem + env(safe-area-inset-bottom));
+    background:#15151a; border-top:1px solid #24242c; }
+  button { flex:1 1 0; padding:.85rem .5rem; border-radius:.7rem; border:1px solid #2f2f3a;
+    background:#1d1d25; color:#e4e4e7; font-size:1rem; font-weight:600; }
+  button:active { background:#26262f; }
+  button.primary { background:#1d4ed8; border-color:#1d4ed8; color:#fff; }
+  .hint { padding:.4rem .8rem 0; font-size:.8rem; color:#71717a; }
+</style>
+</head>
+<body>
+  <header>
+    <span id="dot"></span>
+    <span id="status">connecting…</span>
+    <span id="count">0</span>
+  </header>
+
+  <main>
+    <textarea id="ta" autocomplete="off" autocorrect="off" autocapitalize="sentences"
+      spellcheck="false" placeholder="Tap here, then tap Sign-to-text in the Gboard toolbar and sign."></textarea>
+  </main>
+
+  <p class="hint">Gboard streams words into this box as you sign. Move hands out of frame to finish an utterance.</p>
+
+  <footer>
+    <button id="seg">New segment</button>
+    <button id="copy" class="primary">Copy transcript</button>
+  </footer>
+
+<script>
+(() => {
+  const SESSION = new URLSearchParams(location.search).get('session') || 'live';
+  const ta = document.getElementById('ta');
+  const dot = document.getElementById('dot');
+  const statusEl = document.getElementById('status');
+  const countEl = document.getElementById('count');
+
+  let dirty = false, inflight = false, lastSent = '';
+
+  function paint() {
+    countEl.textContent = ta.value.length + ' ch';
+  }
+
+  async function flush() {
+    if (inflight) return;
+    const text = ta.value;
+    if (text === lastSent) { dirty = false; return; }
+    inflight = true;
+    try {
+      const r = await fetch('ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session: SESSION, text, t: Date.now() / 1000 })
+      });
+      if (r.ok) {
+        lastSent = text; dirty = false;
+        dot.classList.add('on');
+        statusEl.textContent = 'live · ' + SESSION;
+      } else {
+        dot.classList.remove('on');
+        statusEl.textContent = 'server error ' + r.status;
+      }
+    } catch (e) {
+      dot.classList.remove('on');
+      statusEl.textContent = 'offline — will retry';
+    } finally {
+      inflight = false;
+      if (dirty) setTimeout(flush, 60);
+    }
+  }
+
+  // Send on every change, coalesced to ~5/sec (Gboard streams words continuously)
+  ta.addEventListener('input', () => {
+    dirty = true;
+    paint();
+    clearTimeout(ta._t);
+    ta._t = setTimeout(flush, 180);
+  });
+
+  // Keep the caret at the end so streaming text appends naturally
+  ta.addEventListener('click', () => {
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  });
+
+  ta.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); }   // no accidental newlines
+  });
+
+  document.getElementById('seg').onclick = () => {
+    ta.value = '';
+    lastSent = '';
+    paint();
+    flush();
+    ta.focus();
+  };
+
+  document.getElementById('copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(ta.value);
+      statusEl.textContent = 'copied ' + ta.value.length + ' chars';
+    } catch (_) {
+      ta.select(); document.execCommand('copy');
+      statusEl.textContent = 'copied (legacy)';
+    }
+  };
+
+  setInterval(() => { if (dirty) flush(); }, 1500);   // safety net
+  ta.focus();
+  paint();
+  flush();
+})();
+</script>
+</body>
+</html>

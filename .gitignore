@@ -1,0 +1,19 @@
+# secrets & environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+# runtime data
+sessions/
+*.jsonl
+*.srt
+uploads/
+__pycache__/
+*.pyc
+venv/
+.venv/
+# local OS/editor
+.DS_Store
+Thumbs.db
+.vscode/

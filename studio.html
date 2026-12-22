@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBS-SL2T Studio — Sign-Speak IRIS 5 live captions</title>
+<style>
+  :root{
+    --bg:#080d1b; --panel:#101a30; --panel2:#0c1528; --line:#223350; --text:#eef4ff;
+    --muted:#93a6c8; --cyan:#38bdf8; --yellow:#ffe04a; --green:#22c55e; --red:#f87171;
+    --radius:16px; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:radial-gradient(120% 80% at 50% 0%, #13233f 0%, var(--bg) 55%);color:var(--text);min-height:100%}
+  body{padding:22px clamp(14px,3vw,40px) 28px;max-width:1440px;margin:0 auto}
+  header{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+  .brand{font-size:clamp(30px,4vw,46px);font-weight:800;letter-spacing:-.02em;line-height:1}
+  .brand span{color:var(--cyan)}
+  .sub{color:var(--muted);margin-top:8px;font-size:clamp(14px,1.5vw,18px)}
+  .sub code{color:#c7e6ff;background:#0e2238;border:1px solid #1f405e;padding:2px 8px;border-radius:8px;font-size:.92em}
+  .badge{font-weight:800;letter-spacing:.08em;text-transform:uppercase;font-size:14px;padding:10px 16px;border-radius:999px;border:1px solid var(--line);background:#0b1830;color:var(--muted);white-space:nowrap}
+  .badge.connecting{color:#fde68a;border-color:#705a1e;background:#2a220d}
+  .badge.ready{color:#bae6fd;border-color:#1d5a85;background:#0b253a}
+  .badge.live{color:#052e16;background:var(--green);border-color:#16a34a}
+  .badge.error{color:#fee2e2;border-color:#7f1d1d;background:#3a1212}
+  main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,.9fr);gap:18px}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+  .video-wrap{position:relative;width:100%;aspect-ratio:16/9;background:#02050c;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.35)}
+  #preview{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);background:#02050c}
+  #noCam{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#62789c;font-size:clamp(14px,2vw,19px);text-align:center;padding:20px}
+  .video-tag{position:absolute;left:14px;top:14px;background:rgba(0,0,0,.55);border:1px solid #214268;border-radius:10px;padding:7px 11px;font-size:12px;letter-spacing:.09em;color:#a9c6ea;font-weight:700}
+  .preview-caption{position:absolute;left:4%;right:4%;bottom:4%;display:none;text-align:center;pointer-events:none}
+  .preview-caption span{display:inline-block;max-width:94%;background:rgba(0,0,0,.82);color:var(--yellow);border-radius:10px;padding:8px 16px;font-weight:800;font-size:clamp(18px,3.4vw,38px);line-height:1.25;white-space:pre-wrap}
+  .controls{display:flex;gap:12px;margin-top:16px;flex-wrap:wrap}
+  button{font:inherit;font-weight:800;font-size:clamp(16px,1.5vw,19px);border-radius:12px;padding:15px 22px;cursor:pointer;border:1px solid #2b4468;background:#14233f;color:#e5efff;transition:transform .05s ease, background .15s ease;min-height:54px;display:inline-flex;align-items:center;gap:8px;justify-content:center}
+  button:hover:not(:disabled){background:#1a2e52}
+  button:active:not(:disabled){transform:translateY(1px)}
+  button:disabled{opacity:.42;cursor:not-allowed}
+  button.primary{background:var(--cyan);border-color:#58c9fb;color:#04243a}
+  button.primary:hover:not(:disabled){background:#7fd7fd}
+  button.talk{background:#1c3c2b;border-color:#2f7a52;color:#bbf7d0}
+  button.talk:hover:not(:disabled){background:#215038}
+  button.danger{background:#3a1414;border-color:#7f1d1d;color:#fecaca}
+  button.danger:hover:not(:disabled){background:#4c1919}
+  kbd{font-family:inherit;font-size:.78em;background:rgba(0,0,0,.3);border:1px solid rgba(255,255,255,.25);padding:2px 7px;border-radius:6px}
+  .hint{color:var(--muted);font-size:15px;line-height:1.55;margin:14px 4px 0}
+  .right{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+  .card h2{margin:0 0 10px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:800}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid #192a45;font-size:17px}
+  .row:first-of-type{border-top:0}
+  .row span{color:var(--muted)}
+  .row b{text-align:right;font-weight:700}
+  #err{margin-top:10px;background:#3a1212;border:1px solid #7f1d1d;color:#fecaca;border-radius:10px;padding:10px 12px;font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+  #transcript{min-height:74px;font-size:19px;line-height:1.45;color:#f8fbff;white-space:pre-wrap;word-break:break-word}
+  #transcript:empty::before{content:"—";color:#3f5375}
+  .log-card pre{margin:0;max-height:180px;overflow:auto;font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:13px;line-height:1.5;color:#a9c1e6;background:#081226;border:1px solid #162a48;border-radius:10px;padding:10px 12px;white-space:pre-wrap}
+  footer{color:#6f83a4;font-size:14px;line-height:1.55;margin-top:18px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <div class="brand">OBS-SL2T <span>Studio</span></div>
+    <div class="sub">Live ASL → English captions · Sign-Speak <b>IRIS 5</b> over WebRTC ·
+      overlay session <code id="sessionLabel">live</code></div>
+  </div>
+  <div id="badge" class="badge" aria-live="polite">idle</div>
+</header>
+
+<main>
+  <section>
+    <div class="video-wrap">
+      <video id="preview" autoplay playsinline muted></video>
+      <div id="noCam">Camera preview appears here after you press <b>Start session</b>.</div>
+      <div class="video-tag">YOUR WEBCAM · VIDEO ONLY · MIC OFF</div>
+      <div id="previewCaption" class="preview-caption"><span></span></div>
+    </div>
+
+    <div class="controls">
+      <button id="btnStart" class="primary" type="button">Start session</button>
+      <button id="btnTalk" class="talk" type="button" disabled>Begin signing <kbd>Space</kbd></button>
+      <button id="btnEnd" class="danger" type="button" disabled>End session</button>
+    </div>
+
+    <p class="hint">
+      <b>How to use:</b> press <b>Start session</b> and allow the camera (microphone is never captured or uploaded).
+      Wait for <b>admitted</b>. Press <kbd>Space</kbd> or <b>Begin signing</b>, sign ASL, then press <kbd>Space</kbd> /
+      <b>Finish phrase</b> when your sentence is finished. The English translation is sent to the bridge and appears in
+      your OBS captions overlay for session <code id="sessionLabel2">live</code>.
+    </p>
+  </section>
+
+  <aside class="right">
+    <div class="card">
+      <h2>Session status</h2>
+      <div class="row"><span>State</span><b id="statusText">idle</b></div>
+      <div class="row"><span>Sign-Speak</span><b>IRIS 5 · iris.5.glance</b></div>
+      <div class="row"><span>Waiting room</span><b id="queueText">—</b></div>
+      <div class="row"><span>Billed input</span><b id="usageText">0.0 s</b></div>
+      <div id="err" hidden role="alert"></div>
+    </div>
+
+    <div class="card">
+      <h2>English transcript → OBS overlay</h2>
+      <div id="transcript" aria-live="polite"></div>
+    </div>
+
+    <div class="card log-card">
+      <h2>Event log</h2>
+      <pre id="log" aria-label="Event log"></pre>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  Transcripts go to <code>/captions/ingest</code> for this session, then to the OBS Browser Source overlay.
+  Video is sent to Sign-Speak for recognition; audio is never sent. Closing this tab ends the session.
+</footer>
+
+<script>
+(() => {
+  "use strict";
+
+  const SIGN_SPEAK_ORIGIN = "https://api.sign-speak.com";
+  const SIGN_SPEAK_API = SIGN_SPEAK_ORIGIN + "/v1";
+  const SECRET_ENDPOINT = "/api/realtime/secret";     // our server (main.py) mints the one-use secret
+  const INGEST_ENDPOINT = "/captions/ingest";        // bridge.py → OBS Browser Source overlay
+  const SESSION = (new URLSearchParams(location.search).get("session") || "live").slice(0, 64);
+
+  const $ = (id) => document.getElementById(id);
+  const video = $("preview");
+  const noCam = $("noCam");
+  const previewCaption = $("previewCaption");
+  const previewCaptionText = previewCaption.querySelector("span");
+  const btnStart = $("btnStart");
+  const btnTalk = $("btnTalk");
+  const btnEnd = $("btnEnd");
+  const badge = $("badge");
+
+  $("sessionLabel").textContent = SESSION;
+  $("sessionLabel2").textContent = SESSION;
+
+  let pc = null;
+  let dc = null;
+  let localStream = null;
+  let callUrl = null;
+  let clientSecret = null;
+  let pendingCandidates = [];
+
+  let active = false;
+  let admitted = false;
+  let channelOpen = false;
+  let talking = false;
+  let awaitingDone = false;
+
+  let committedText = "";
+  let partialText = "";
+  let pendingPost = false;
+  let postBusy = false;
+  let logLines = [];
+
+  function log(msg) {
+    const t = new Date().toLocaleTimeString();
+    logLines.push("[" + t + "] " + msg);
+    if (logLines.length > 80) logLines.shift();
+    const el = $("log");
+    el.textContent = logLines.join("\n");
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function setBadge(text, cls) {
+    badge.textContent = text;
+    badge.className = "badge" + (cls ? " " + cls : "");
+  }
+
+  function setStatus(text) {
+    $("statusText").textContent = text;
+  }
+
+  function showError(msg) {
+    const el = $("err");
+    if (!msg) { el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    el.textContent = msg;
+  }
+
+  function randomId() {
+    if (crypto.randomUUID) return crypto.randomUUID();
+    return "e-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12);
+  }
+
+  function overlayText() {
+    return [committedText.trim(), partialText.trim()].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  }
+
+  function renderText() {
+    const t = overlayText();
+    previewCaptionText.textContent = t;
+    previewCaption.style.display = t ? "block" : "none";
+    $("transcript").textContent = t;
+  }
+
+  // Serialized so an older POST can never overwrite a newer caption text.
+  function queueOverlayPost() {
+    pendingPost = true;
+    if (!postBusy) drainOverlayPosts();
+  }
+
+  async function drainOverlayPosts() {
+    postBusy = true;
+    try {
+      while (pendingPost) {
+        pendingPost = false;
+        const r = await fetch(INGEST_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session: SESSION, text: overlayText(), t: Date.now() / 1000 }),
+        });
+        if (!r.ok) {
+          showError("Overlay bridge " + r.status + ": " + (await r.text()).slice(0, 180));
+          break;
+        }
+      }
+    } catch (e) {
+      showError("Overlay bridge unreachable: " + (e && e.message ? e.message : e));
+    } finally {
+      postBusy = false;
+      if (pendingPost) drainOverlayPosts();
+    }
+  }
+
+  function updateButtons() {
+    btnStart.disabled = active;
+    btnEnd.disabled = !active;
+    const canTalk = active && admitted && channelOpen && dc && dc.readyState === "open" && !awaitingDone;
+    btnTalk.disabled = !canTalk;
+    if (awaitingDone) btnTalk.textContent = "Finishing translation…";
+    else if (talking) btnTalk.textContent = "Finish phrase (Space)";
+    else btnTalk.textContent = "Begin signing (Space)";
+  }
+
+  function sendEvent(event) {
+    if (!dc || dc.readyState !== "open") {
+      log("cannot send " + (event && event.type) + ": data channel not open");
+      return false;
+    }
+    dc.send(JSON.stringify({ event_id: randomId(), ...event }));
+    return true;
+  }
+
+  function toggleSigning() {
+    if (!active || !admitted || !channelOpen || awaitingDone) return;
+    showError("");
+    if (!talking) {
+      if (!sendEvent({ type: "slr.start" })) return;
+      talking = true;
+      awaitingDone = false;
+      partialText = "";
+      renderText();
+      queueOverlayPost();
+      setStatus("listening — sign now");
+      setBadge("LIVE · signing", "live");
+      log("sent slr.start");
+      updateButtons();
+    } else {
+      if (!sendEvent({ type: "slr.stop" })) return;
+      talking = false;
+      awaitingDone = true;
+      setStatus("finishing translation…");
+      setBadge("finishing…", "connecting");
+      log("sent slr.stop");
+      updateButtons();
+    }
+  }
+
+  function handleEvent(ev) {
+    if (!ev || !ev.type) return;
+    const type = ev.type;
+    log(type + (ev.item_id ? " · " + String(ev.item_id).slice(-8) : ""));
+
+    switch (type) {
+      case "session.created":
+        setStatus("session created");
+        break;
+
+      case "session.waiting":
+        $("queueText").textContent = (ev.queue_position === null || ev.queue_position === undefined)
+          ? "waiting" : ("#" + ev.queue_position);
+        setStatus("in the waiting room…");
+        setBadge("waiting room", "connecting");
+        break;
+
+      case "session.admitted":
+        admitted = true;
+        $("queueText").textContent = "admitted";
+        setStatus("admitted — ready to sign");
+        setBadge("ready", "ready");
+        updateButtons();
+        break;
+
+      case "slr.started":
+        setStatus("listening — sign now");
+        setBadge("LIVE · signing", "live");
+        break;
+
+      case "slr.stopped":
+        setStatus("finishing translation…");
+        break;
+
+      case "slr.transcript.delta":
+        partialText = typeof ev.text === "string" ? ev.text : partialText;
+        renderText();
+        queueOverlayPost();
+        break;
+
+      case "slr.transcript.done": {
+        const done = (ev.text || "").trim();
+        if (done) committedText = committedText ? committedText + " " + done : done;
+        partialText = "";
+        renderText();
+        queueOverlayPost();
+        talking = false;
+        awaitingDone = false;
+        if (active) {
+          setStatus("phrase captured — press Begin signing for the next one");
+          setBadge("admitted", "ready");
+        }
+        updateButtons();
+        break;
+      }
+
+      case "usage.update":
+        if (ev.usage && typeof ev.usage.input_seconds === "number") {
+          $("usageText").textContent = ev.usage.input_seconds.toFixed(1) + " s";
+        }
+        break;
+
+      case "error": {
+        const errObj = (ev.error && typeof ev.error === "object") ? ev.error : ev;
+        const msg = errObj.message || ev.message || errObj.code || ev.code || JSON.stringify(ev);
+        const code = errObj.code || ev.code || "";
+        showError("Sign-Speak error" + (code ? " (" + code + ")" : "") + ": " + msg);
+        log("ERROR " + JSON.stringify(ev).slice(0, 400));
+        if (ev.fatal === true) handleSessionEnded("error");
+        break;
+      }
+
+      case "session.ended":
+        handleSessionEnded(ev.reason || "unknown");
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  function trickle() {
+    if (!pendingCandidates.length || !callUrl) return;
+    const byMid = new Map();
+    let done = false;
+    for (const c of pendingCandidates.splice(0)) {
+      if (!c || !c.candidate) { done = true; continue; }
+      if (!byMid.has(c.sdpMid)) byMid.set(c.sdpMid, []);
+      byMid.get(c.sdpMid).push("a=" + c.candidate);
+    }
+    const lines = [];
+    for (const [mid, candidates] of byMid) {
+      const tr = pc && pc.getTransceivers().find((t) => t.mid === mid);
+      const kind = (tr && tr.receiver && tr.receiver.track && tr.receiver.track.kind)
+        || (tr && tr.sender && tr.sender.track && tr.sender.track.kind)
+        || "audio";
+      lines.push("m=" + kind + " 9 UDP/TLS/RTP/SAVPF 0", "a=mid:" + mid, ...candidates);
+    }
+    if (done) lines.push("a=end-of-candidates");
+    if (!lines.length) return;
+    const url = callUrl;
+    const secret = clientSecret;
+    if (!url || !secret) return;
+    fetch(url, {
+      method: "PATCH",
+      headers: {
+        Authorization: "Bearer " + secret,
+        "Content-Type": "application/trickle-ice-sdpfrag",
+      },
+      body: lines.join("\r\n") + "\r\n",
+    }).catch(() => {});
+  }
+
+  function stopTracks() {
+    if (localStream) {
+      localStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+    }
+    localStream = null;
+    video.srcObject = null;
+    noCam.style.display = "flex";
+  }
+
+  async function cleanupLocal() {
+    channelOpen = false;
+    admitted = false;
+    talking = false;
+    awaitingDone = false;
+    pendingCandidates = [];
+    try { if (dc) dc.close(); } catch (_) {}
+    try { if (pc) pc.close(); } catch (_) {}
+    dc = null;
+    pc = null;
+    callUrl = null;
+    clientSecret = null;
+    stopTracks();
+  }
+
+  async function handleSessionEnded(reason) {
+    if (!active) return;
+    active = false;
+    await cleanupLocal();
+    setStatus("session ended (" + reason + ")");
+    setBadge("ended", reason === "error" ? "error" : "idle");
+    updateButtons();
+  }
+
+  async function endSession() {
+    if (!active) return;
+    active = false;
+    updateButtons();
+    const url = callUrl;
+    const secret = clientSecret;
+    callUrl = null;
+    clientSecret = null;
+    if (url && secret) {
+      try {
+        await fetch(url, { method: "DELETE", headers: { Authorization: "Bearer " + secret } });
+        log("hang up sent (DELETE)");
+      } catch (e) {
+        log("hang up request failed: " + (e && e.message));
+      }
+    }
+    await cleanupLocal();
+    setStatus("session ended");
+    setBadge("idle", "idle");
+    updateButtons();
+  }
+
+  async function startSession() {
+    if (active) return;
+    showError("");
+    committedText = "";
+    partialText = "";
+    renderText();
+    $("usageText").textContent = "0.0 s";
+    $("queueText").textContent = "—";
+
+    active = true;
+    admitted = false;
+    channelOpen = false;
+    talking = false;
+    awaitingDone = false;
+    updateButtons();
+    setBadge("connecting…", "connecting");
+    setStatus("requesting a one-use Sign-Speak client secret…");
+
+    try {
+      const secretRes = await fetch(SECRET_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const secretData = await secretRes.json().catch(() => ({}));
+      if (!secretRes.ok) {
+        const d = secretData.detail || secretData;
+        const code = (d && typeof d === "object" && (d.error || d.code)) || ("HTTP " + secretRes.status);
+        throw new Error("credential " + secretRes.status + ": " + code + (d && d.message ? " — " + d.message : ""));
+      }
+      clientSecret = (secretData.client_secret && secretData.client_secret.value) || secretData.client_secret;
+      if (!clientSecret) throw new Error("server returned no client_secret");
+      const iceServers = Array.isArray(secretData.ice_servers) ? secretData.ice_servers : [];
+      log("client secret minted · ice_servers=" + iceServers.length);
+      setStatus("clearing overlay for session " + SESSION + "…");
+      queueOverlayPost();
+
+      setStatus("opening webcam (microphone is not captured)…");
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      });
+      video.srcObject = localStream;
+      noCam.style.display = "none";
+      log("webcam started: " + ((localStream.getVideoTracks()[0] || {}).label || "camera"));
+
+      setStatus("opening Sign-Speak WebRTC session…");
+      pc = new RTCPeerConnection({ iceServers });
+      pc.onicecandidate = ({ candidate }) => {
+        pendingCandidates.push(candidate);
+        if (callUrl) trickle();
+      };
+      pc.onconnectionstatechange = () => {
+        if (!pc) return;
+        log("pc.connectionState = " + pc.connectionState);
+        if (pc.connectionState === "failed") {
+          showError("WebRTC connection failed. Check your network/firewall, then End session and try again.");
+        }
+      };
+      pc.oniceconnectionstatechange = () => {
+        if (pc) log("iceConnectionState = " + pc.iceConnectionState);
+      };
+
+      dc = pc.createDataChannel("sign-speak-events");
+      dc.onopen = () => {
+        channelOpen = true;
+        log("data channel open: sign-speak-events");
+        updateButtons();
+      };
+      dc.onclose = () => {
+        channelOpen = false;
+        log("data channel closed");
+        updateButtons();
+      };
+      dc.onerror = () => log("data channel error");
+      dc.onmessage = (e) => {
+        let ev;
+        try { ev = JSON.parse(e.data); }
+        catch (_) { log("non-JSON event: " + String(e.data).slice(0, 140)); return; }
+        handleEvent(ev);
+      };
+
+      // Per Sign-Speak docs: the SDP offer must have an audio section first,
+      // then the video section. We add an audio transceiver but NO microphone
+      // track, so no audio is captured, sent or uploaded.
+      pc.addTransceiver("audio");
+      localStream.getVideoTracks().forEach((track) => pc.addTrack(track, localStream));
+
+      await pc.setLocalDescription(await pc.createOffer());
+
+      const callRes = await fetch(SIGN_SPEAK_API + "/realtime/calls", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + clientSecret,
+          "Content-Type": "application/sdp",
+        },
+        body: pc.localDescription.sdp,
+      });
+      if (callRes.status !== 201) {
+        const bodyText = await callRes.text().catch(() => "");
+        throw new Error("Sign-Speak call " + callRes.status + ": " + bodyText.slice(0, 320));
+      }
+      const loc = callRes.headers.get("Location");
+      if (!loc) throw new Error("Sign-Speak call response has no Location header");
+      callUrl = new URL(loc, SIGN_SPEAK_ORIGIN);
+      await pc.setRemoteDescription({ type: "answer", sdp: await callRes.text() });
+      trickle();
+
+      setStatus("waiting for Sign-Speak admission…");
+      setBadge("waiting…", "connecting");
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      showError(msg);
+      log("start failed: " + msg);
+      active = false;
+      await cleanupLocal();
+      setBadge("error", "error");
+      setStatus("failed to start — see error");
+      updateButtons();
+    }
+  }
+
+  btnStart.addEventListener("click", () => { startSession().finally(() => btnStart.blur()); });
+  btnTalk.addEventListener("click", () => { toggleSigning(); btnTalk.blur(); });
+  btnEnd.addEventListener("click", () => { endSession().finally(() => btnEnd.blur()); });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.code !== "Space" && e.key !== " ") return;
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || tag === "button") return;
+    e.preventDefault();
+    toggleSigning();
+  });
+
+  // Best-effort cleanup if the tab/window closes (server ends the session on disconnect).
+  window.addEventListener("pagehide", () => {
+    try { if (dc) dc.close(); } catch (_) {}
+    try { if (pc) pc.close(); } catch (_) {}
+    stopTracks();
+  });
+
+  renderText();
+  updateButtons();
+  log("OBS-SL2T Studio ready · session=" + SESSION);
+})();
+</script>
+</body>
+</html>
